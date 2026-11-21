@@ -18,6 +18,7 @@
 // System Headers
 #include <array>
 #include <cstdint>
+#include <vector>
 
 
 
@@ -52,6 +53,15 @@ public:
 	void Draw();
 
 private:
+	std::vector<char> LoadShaderFile(const char* filePath);
+
+	void CreateSceneResources();
+	void DestroySceneResources();
+
+private:
+	int m_windowWidth;
+	int m_windowHeight;
+
 	ID3D12Debug1* m_pDebug;
 	IDXGIFactory6* m_pFactory;
 	ID3D12Device* m_pDevice;
@@ -96,6 +106,10 @@ private:
 	D3D12_CPU_DESCRIPTOR_HANDLE m_SceneTextureDescriptor;
 
 	size_t m_frameNumber;
+
+	// Scene resources.
+	ID3D12RootSignature* m_pSceneRootSignature;
+	ID3D12PipelineState* m_pScenePipelineState;
 
 }; // class Renderer
 

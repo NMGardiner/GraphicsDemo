@@ -32,33 +32,35 @@
 namespace Demo
 {
 
-Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
-	: m_pDebug(nullptr)
-	, m_pFactory(nullptr)
-	, m_pDevice(nullptr)
-	, m_pAllocator(nullptr)
-	, m_pCommandQueue(nullptr)
-	, m_pSwapchain(nullptr)
-	, m_pRTVHeap(nullptr)
-	, m_swapchainRTVs({})
-	, m_swapchainRTVDescriptors({})
-	, m_frames({})
-	, m_pFence(nullptr)
-	, m_pSRVHeap(nullptr)
-	, m_pImGuiFontTexture(nullptr)
-	, m_imGuiFrames({})
-	, m_pImGuiRootSignature(nullptr)
-	, m_pImGuiPipelineState(nullptr)
-	, m_pSceneTexture(nullptr)
-	, m_SceneTextureDescriptor({})
-	, m_frameNumber(0)
+Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties) :
+	m_windowWidth(0),
+	m_windowHeight(0),
+	m_pDebug(nullptr),
+	m_pFactory(nullptr),
+	m_pDevice(nullptr),
+	m_pAllocator(nullptr),
+	m_pCommandQueue(nullptr),
+	m_pSwapchain(nullptr),
+	m_pRTVHeap(nullptr),
+	m_swapchainRTVs({}),
+	m_swapchainRTVDescriptors({}),
+	m_frames({}),
+	m_pFence(nullptr),
+	m_pSRVHeap(nullptr),
+	m_pImGuiFontTexture(nullptr),
+	m_imGuiFrames({}),
+	m_pImGuiRootSignature(nullptr),
+	m_pImGuiPipelineState(nullptr),
+	m_pSceneTexture(nullptr),
+	m_SceneTextureDescriptor({}),
+	m_frameNumber(0),
+	m_pSceneRootSignature(nullptr),
+	m_pScenePipelineState(nullptr)
 {
-	int windowWidth = 0;
-	int windowHeight = 0;
 	bool queryResult = SDL_GetWindowSizeInPixels(
 		pWindow,
-		&windowWidth,
-		&windowHeight);
+		&m_windowWidth,
+		&m_windowHeight);
 	CORE_ASSERT(queryResult);
 
 	HRESULT result = S_OK;
@@ -173,8 +175,8 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 
 	const DXGI_SWAP_CHAIN_DESC1 swapchainDesc
 	{
-		.Width = static_cast<UINT>(windowWidth),
-		.Height = static_cast<UINT>(windowHeight),
+		.Width = static_cast<UINT>(m_windowWidth),
+		.Height = static_cast<UINT>(m_windowHeight),
 		.Format = DXGI_FORMAT_R8G8B8A8_UNORM,
 		.Stereo = FALSE,
 		.SampleDesc = { 1u, 0u },
@@ -572,21 +574,6 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 		};
 	}
 
-	auto LoadShaderFile = [&](const char* filePath) -> std::vector<char>
-	{
-		std::ifstream stream = std::ifstream(filePath, std::ios::binary | std::ios::ate);
-		CORE_ASSERT(stream.is_open());
-
-		const std::streampos fileSize = stream.tellg();
-		std::vector<char> fileBytes(static_cast<size_t>(fileSize));
-
-		stream.seekg(0);
-		stream.read(fileBytes.data(), static_cast<std::streamsize>(fileSize));
-		stream.close();
-
-		return fileBytes;
-	};
-
 	const std::vector<char> vertexShader = LoadShaderFile("Data\\Shaders\\Compiled\\ImGuiVert.dxil");
 	const std::vector<char> fragmentShader = LoadShaderFile("Data\\Shaders\\Compiled\\ImGuiFrag.dxil");
 
@@ -695,21 +682,26 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 		.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
 	};
 
-	ID3DBlob* pBlob = nullptr;
-	ID3DBlob* pErrorBlob = nullptr;
-	result = D3D12SerializeRootSignature(
-		&rootSignatureDesc,
-		D3D_ROOT_SIGNATURE_VERSION_1,
-		&pBlob,
-		&pErrorBlob);
-	CORE_ASSERT(SUCCEEDED(result));
+	{
+		ID3DBlob* pBlob = nullptr;
+		ID3DBlob* pErrorBlob = nullptr;
+		result = D3D12SerializeRootSignature(
+			&rootSignatureDesc,
+			D3D_ROOT_SIGNATURE_VERSION_1,
+			&pBlob,
+			&pErrorBlob);
+		CORE_ASSERT(SUCCEEDED(result));
+		CORE_ASSERT_NULL(pErrorBlob);
 
-	result = m_pDevice->CreateRootSignature(
-		0,
-		pBlob->GetBufferPointer(),
-		pBlob->GetBufferSize(),
-		IID_PPV_ARGS(&m_pImGuiRootSignature));
-	CORE_ASSERT(SUCCEEDED(result));
+		result = m_pDevice->CreateRootSignature(
+			0,
+			pBlob->GetBufferPointer(),
+			pBlob->GetBufferSize(),
+			IID_PPV_ARGS(&m_pImGuiRootSignature));
+		CORE_ASSERT(SUCCEEDED(result));
+
+		pBlob->Release();
+	}
 
 	const D3D12_GRAPHICS_PIPELINE_STATE_DESC guiPipelineDesc
 	{
@@ -819,8 +811,8 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 	{
 		.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D,
 		.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
-		.Width = static_cast<UINT64>(windowWidth),
-		.Height = static_cast<UINT>(windowHeight),
+		.Width = static_cast<UINT64>(m_windowWidth),
+		.Height = static_cast<UINT>(m_windowHeight),
 		.DepthOrArraySize = 1,
 		.MipLevels = 1,
 		.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
@@ -836,7 +828,7 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 	result = m_pAllocator->CreateResource(
 		&defaultAllocationDesc,
 		&sceneTextureDesc,
-		D3D12_RESOURCE_STATE_COPY_DEST,
+		D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
 		nullptr,
 		&m_pSceneTexture,
 		IID_NULL,
@@ -855,6 +847,8 @@ Renderer::Renderer(SDL_Window* pWindow, SDL_PropertiesID windowProperties)
 		nullptr,
 		srvHeapNextFree);
 	srvHeapNextFree.ptr += srvHeapIncrement;
+
+	CreateSceneResources();
 }
 
 
@@ -874,6 +868,8 @@ Renderer::~Renderer()
 	}
 
 	m_pFence->Release();
+
+	DestroySceneResources();
 
 	m_pSceneTexture->Release();
 
@@ -992,6 +988,76 @@ void Renderer::Draw()
 		}
 	}
 
+	{
+		const D3D12_RESOURCE_BARRIER transitionBarrier
+		{
+			.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+			.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE,
+			.Transition = D3D12_RESOURCE_TRANSITION_BARRIER
+			{
+				.pResource = m_pSceneTexture->GetResource(),
+				.Subresource = 0,
+				.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+				.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET
+			}
+		};
+
+		frameState.pCommandList->ResourceBarrier(1, &transitionBarrier);
+	}
+
+	const D3D12_VIEWPORT viewport =
+	{
+		.TopLeftX = 0.0f,
+		.TopLeftY = 0.0f,
+		.Width = static_cast<float>(m_windowWidth),
+		.Height = static_cast<float>(m_windowHeight),
+		.MinDepth = 0.0f,
+		.MaxDepth = 1.0f
+	};
+
+	const D3D12_RECT scissor =
+	{
+		.left = 0,
+		.top = 0,
+		.right = static_cast<LONG>(m_windowWidth),
+		.bottom = static_cast<LONG>(m_windowHeight),
+	};
+
+	frameState.pCommandList->RSSetViewports(1, &viewport);
+	frameState.pCommandList->RSSetScissorRects(1, &scissor);
+	frameState.pCommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+	frameState.pCommandList->OMSetRenderTargets(1, &m_SceneTextureDescriptor, false, nullptr);
+
+	// Sine wave between blue and magenta.
+	const double red = std::sin(static_cast<float>(m_frameNumber) * ((2.0f * std::numbers::pi) / 255.0f));
+
+	const float clearColour[4] = { static_cast<float>(red + 1.0f) / 2.0f, 0.0f, 1.0f, 1.0f };
+	frameState.pCommandList->ClearRenderTargetView(m_SceneTextureDescriptor, clearColour, 0, nullptr);
+
+	frameState.pCommandList->SetPipelineState(m_pScenePipelineState);
+
+	frameState.pCommandList->SetGraphicsRootSignature(m_pSceneRootSignature);
+
+	frameState.pCommandList->DrawInstanced(3, 1, 0, 0);
+
+	{
+		const D3D12_RESOURCE_BARRIER transitionBarrier
+		{
+			.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+			.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE,
+			.Transition = D3D12_RESOURCE_TRANSITION_BARRIER
+			{
+				.pResource = m_pSceneTexture->GetResource(),
+				.Subresource = 0,
+				.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET,
+				.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+			}
+		};
+
+		frameState.pCommandList->ResourceBarrier(1, &transitionBarrier);
+	}
+
 	const D3D12_RESOURCE_BARRIER clearBarrier
 	{
 		.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
@@ -1008,12 +1074,6 @@ void Renderer::Draw()
 	frameState.pCommandList->ResourceBarrier(1, &clearBarrier);
 
 	frameState.pCommandList->OMSetRenderTargets(1, &m_swapchainRTVDescriptors[imageIndex], false, nullptr);
-
-	// Sine wave between blue and magenta.
-	const double red = std::sin(static_cast<float>(m_frameNumber) * ((2.0f * std::numbers::pi) / 255.0f));
-
-	const float clearColour[4] = { static_cast<float>(red + 1.0f) / 2.0f, 0.0f, 1.0f, 1.0f };
-	frameState.pCommandList->ClearRenderTargetView(m_SceneTextureDescriptor, clearColour, 0, nullptr);
 
 	frameState.pCommandList->SetPipelineState(m_pImGuiPipelineState);
 
@@ -1034,26 +1094,6 @@ void Renderer::Draw()
 
 	frameState.pCommandList->SetGraphicsRoot32BitConstants(0, 4, &rootConstants[0], 0);
 
-	const D3D12_VIEWPORT viewport =
-	{
-		.TopLeftX = 0.0f,
-		.TopLeftY = 0.0f,
-		.Width = 2560.0f,
-		.Height = 1440.0f,
-		.MinDepth = 0.0f,
-		.MaxDepth = 1.0f
-	};
-
-	const D3D12_RECT scissor =
-	{
-		.left = 0,
-		.top = 0,
-		.right = 2560,
-		.bottom = 1440
-	};
-
-	frameState.pCommandList->RSSetViewports(1, &viewport);
-	frameState.pCommandList->RSSetScissorRects(1, &scissor);
 	frameState.pCommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	frameState.pCommandList->IASetVertexBuffers(0, 1, &m_imGuiFrames[frameIndex].vertexBufferView);
 	frameState.pCommandList->IASetIndexBuffer(&m_imGuiFrames[frameIndex].indexBufferView);
@@ -1135,6 +1175,179 @@ void Renderer::Draw()
 	CORE_ASSERT(SUCCEEDED(result));
 
 	m_frameNumber++;
+}
+
+
+
+std::vector<char> Renderer::LoadShaderFile(const char* filePath)
+{
+	std::ifstream stream = std::ifstream(filePath, std::ios::binary | std::ios::ate);
+	CORE_ASSERT(stream.is_open());
+
+	const std::streampos fileSize = stream.tellg();
+	std::vector<char> fileBytes(static_cast<size_t>(fileSize));
+
+	stream.seekg(0);
+	stream.read(fileBytes.data(), static_cast<std::streamsize>(fileSize));
+	stream.close();
+
+	return fileBytes;
+}
+
+
+
+void Renderer::CreateSceneResources()
+{
+	HRESULT result = S_OK;
+
+	const std::vector<char> vertexShader = LoadShaderFile("Data\\Shaders\\Compiled\\TriangleVert.dxil");
+	const std::vector<char> fragmentShader = LoadShaderFile("Data\\Shaders\\Compiled\\TriangleFrag.dxil");
+
+	const D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc =
+	{
+		.NumParameters = 0,
+		.pParameters = nullptr,
+		.pStaticSamplers = nullptr,
+		.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+	};
+
+	{
+		ID3DBlob* pBlob = nullptr;
+		ID3DBlob* pErrorBlob = nullptr;
+		result = D3D12SerializeRootSignature(
+			&rootSignatureDesc,
+			D3D_ROOT_SIGNATURE_VERSION_1,
+			&pBlob,
+			&pErrorBlob);
+		CORE_ASSERT(SUCCEEDED(result));
+		CORE_ASSERT_NULL(pErrorBlob);
+
+		result = m_pDevice->CreateRootSignature(
+			0,
+			pBlob->GetBufferPointer(),
+			pBlob->GetBufferSize(),
+			IID_PPV_ARGS(&m_pSceneRootSignature));
+		CORE_ASSERT(SUCCEEDED(result));
+
+		pBlob->Release();
+	}
+
+	const D3D12_GRAPHICS_PIPELINE_STATE_DESC scenePipelineDesc =
+	{
+		.pRootSignature = m_pSceneRootSignature,
+		.VS = D3D12_SHADER_BYTECODE
+		{
+			.pShaderBytecode = vertexShader.data(),
+			.BytecodeLength = vertexShader.size()
+		},
+		.PS = D3D12_SHADER_BYTECODE
+		{
+			.pShaderBytecode = fragmentShader.data(),
+			.BytecodeLength = fragmentShader.size()
+		},
+		.DS = {},
+		.HS = {},
+		.GS = {},
+		.StreamOutput = {},
+		.BlendState = D3D12_BLEND_DESC
+		{
+			.AlphaToCoverageEnable = false,
+			.IndependentBlendEnable = false,
+			.RenderTarget =
+			{
+				D3D12_RENDER_TARGET_BLEND_DESC
+				{
+					.BlendEnable = false,
+					.LogicOpEnable = false,
+					.SrcBlend = D3D12_BLEND_ZERO,
+					.DestBlend = D3D12_BLEND_ZERO,
+					.BlendOp = D3D12_BLEND_OP_ADD,
+					.SrcBlendAlpha = D3D12_BLEND_ZERO,
+					.DestBlendAlpha = D3D12_BLEND_ZERO,
+					.BlendOpAlpha = D3D12_BLEND_OP_ADD,
+					.LogicOp = D3D12_LOGIC_OP_NOOP,
+					.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL
+				}
+			}
+		},
+		.SampleMask = UINT_MAX,
+		.RasterizerState = D3D12_RASTERIZER_DESC
+		{
+			.FillMode = D3D12_FILL_MODE_SOLID,
+			.CullMode = D3D12_CULL_MODE_NONE,
+			.FrontCounterClockwise = false,
+			.DepthBias = 0,
+			.DepthBiasClamp = 0.0f,
+			.SlopeScaledDepthBias = 0.0f,
+			.DepthClipEnable = false,
+			.MultisampleEnable = false,
+			.AntialiasedLineEnable = false,
+			.ForcedSampleCount = 0,
+			.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF
+		},
+		.DepthStencilState = D3D12_DEPTH_STENCIL_DESC
+		{
+			.DepthEnable = false,
+			.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO,
+			.DepthFunc = D3D12_COMPARISON_FUNC_NONE,
+			.StencilEnable = false,
+			.StencilWriteMask = 0x00,
+			.FrontFace = {},
+			.BackFace = {}
+		},
+		.InputLayout = D3D12_INPUT_LAYOUT_DESC
+		{
+			.pInputElementDescs = nullptr,
+			.NumElements = 0
+		},
+		.IBStripCutValue = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+		.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+		.NumRenderTargets = 1,
+		.RTVFormats =
+		{
+			DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN,
+			DXGI_FORMAT_UNKNOWN
+		},
+		.DSVFormat = DXGI_FORMAT_UNKNOWN,
+		.SampleDesc = DXGI_SAMPLE_DESC
+		{
+			.Count = 1,
+			.Quality = 0,
+		},
+		.NodeMask = 0,
+		.CachedPSO = D3D12_CACHED_PIPELINE_STATE
+		{
+			.pCachedBlob = nullptr,
+			.CachedBlobSizeInBytes = 0
+		},
+		.Flags = D3D12_PIPELINE_STATE_FLAG_NONE
+	};
+
+	result = m_pDevice->CreateGraphicsPipelineState(
+		&scenePipelineDesc,
+		IID_PPV_ARGS(&m_pScenePipelineState));
+	CORE_ASSERT(SUCCEEDED(result));
+}
+
+
+
+void Renderer::DestroySceneResources()
+{
+	if (m_pSceneRootSignature)
+	{
+		m_pSceneRootSignature->Release();
+	}
+	
+	if (m_pScenePipelineState)
+	{
+		m_pScenePipelineState->Release();
+	}
 }
 
 } // namespace Demo
