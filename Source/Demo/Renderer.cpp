@@ -1039,6 +1039,18 @@ void Renderer::Draw()
 
 	frameState.pCommandList->SetGraphicsRootSignature(m_pSceneRootSignature);
 
+	{
+		const float rootConstants[4][4] =
+		{
+			{ 1.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 1.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 1.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 1.0f }
+		};
+
+		frameState.pCommandList->SetGraphicsRoot32BitConstants(0, 16, &rootConstants[0], 0);
+	}
+
 	frameState.pCommandList->DrawInstanced(3, 1, 0, 0);
 
 	{
@@ -1083,16 +1095,18 @@ void Renderer::Draw()
 
 	frameState.pCommandList->SetGraphicsRootDescriptorTable(2, m_pSRVHeap->GetGPUDescriptorHandleForHeapStart());
 
-	// { translation.x, translation.y, scale.x, scale.y }
-	const float rootConstants[4] =
 	{
-		-1.0f - pDrawData->DisplayPos.x * ( 2.0f / pDrawData->DisplaySize.x),
-		 1.0f - pDrawData->DisplayPos.y * (-2.0f / pDrawData->DisplaySize.y),
-		 2.0f / pDrawData->DisplaySize.x,
-		-2.0f / pDrawData->DisplaySize.y
-	};
+		// { translation.x, translation.y, scale.x, scale.y }
+		const float rootConstants[4] =
+		{
+			-1.0f - pDrawData->DisplayPos.x * (2.0f / pDrawData->DisplaySize.x),
+			 1.0f - pDrawData->DisplayPos.y * (-2.0f / pDrawData->DisplaySize.y),
+			 2.0f / pDrawData->DisplaySize.x,
+			-2.0f / pDrawData->DisplaySize.y
+		};
 
-	frameState.pCommandList->SetGraphicsRoot32BitConstants(0, 4, &rootConstants[0], 0);
+		frameState.pCommandList->SetGraphicsRoot32BitConstants(0, 4, &rootConstants[0], 0);
+	}
 
 	frameState.pCommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	frameState.pCommandList->IASetVertexBuffers(0, 1, &m_imGuiFrames[frameIndex].vertexBufferView);
@@ -1203,10 +1217,26 @@ void Renderer::CreateSceneResources()
 	const std::vector<char> vertexShader = LoadShaderFile("Data\\Shaders\\Compiled\\TriangleVert.dxil");
 	const std::vector<char> fragmentShader = LoadShaderFile("Data\\Shaders\\Compiled\\TriangleFrag.dxil");
 
+	const D3D12_ROOT_CONSTANTS vertexRootConstants
+	{
+		.ShaderRegister = 0,
+		.RegisterSpace = 0,
+		.Num32BitValues = 16
+	};
+
+	const std::vector<D3D12_ROOT_PARAMETER> rootParameters =
+	{
+		{
+			.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+			.Constants = vertexRootConstants,
+			.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX
+		}
+	};
+
 	const D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc =
 	{
-		.NumParameters = 0,
-		.pParameters = nullptr,
+		.NumParameters = static_cast<UINT>(rootParameters.size()),
+		.pParameters = rootParameters.data(),
 		.pStaticSamplers = nullptr,
 		.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
 	};

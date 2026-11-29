@@ -3,6 +3,13 @@ struct VertexOutput
     float4 position : SV_Position;
 };
 
+struct VertexConstants
+{
+    float4x4 transformation;
+};
+
+ConstantBuffer<VertexConstants> vertexRootConstants : register(b0, space0);
+
 VertexOutput vsMain(uint vertexID : SV_VertexID)
 {
     const float4 positions[3] =
@@ -13,7 +20,7 @@ VertexOutput vsMain(uint vertexID : SV_VertexID)
     };
     
     VertexOutput output;
-    output.position = positions[vertexID];
+    output.position = mul(vertexRootConstants.transformation, positions[vertexID]);
     return output;
 }
 
